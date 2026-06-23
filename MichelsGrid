@@ -1,0 +1,163 @@
+// Make a simple spectrum plot
+
+#include "CAFAna/Core/Binning.h"
+#include "CAFAna/Cuts/Cuts.h"
+#include "CAFAna/Core/Spectrum.h"
+#include "CAFAna/Core/SpectrumLoader.h"
+#include "CAFAna/Vars/Vars.h"
+
+#include "StandardRecord/Proxy/SRProxy.h"
+
+#include "TCanvas.h"
+#include "TH2.h"
+
+using namespace ana;
+
+
+const Cut kAll([](const caf::SRProxy* sr) { return true;});
+
+const Var kNme([](const caf::SRProxy* sr){
+    int n_me = 0;
+    // Add MID selected SlcMEs
+    for (int i = 0; i < (int)sr->me.nslc; i++)
+      if (sr->me.slc[i].mid > 1.
+	  && sr->me.slc[i].deltat > 1200.)
+    n_me++;
+    // Add MID selected TrkMEs
+    for (int i = 0; i < (int)sr->me.nkalman; i++)
+      if (sr->me.trkkalman[i].mid > 0.
+	  && sr->me.trkkalman[i].deltat > 800.)
+	n_me++;
+    if (n_me > 2) n_me = 2; // For 0, 1, 2+ ME Binning
+    return n_me;});
+
+const Var kMichelEnergy([](const caf::SRProxy* sr) -> double {
+    // Add MID selected SlcMEs
+    for (int i = 0; i < (int)sr->me.nslc; i++)
+      if (sr->me.slc[i].mid > 1.
+	  && sr->me.slc[i].deltat > 1200.)
+	return sr->me.slc[i].calE;
+    // Add MID selected TrkMEs
+    for (int i = 0; i < (int)sr->me.nkalman; i++)
+      if (sr->me.trkkalman[i].mid > 0.
+	  && sr->me.trkkalman[i].deltat > 800.)
+	return sr->me.trkkalman[i].calE;
+    return -5.0;});
+
+const Var kMichelX([](const caf::SRProxy* sr) -> double {
+    // Add MID selected SlcMEs
+    for (int i = 0; i < (int)sr->me.nslc; i++)
+      if (sr->me.slc[i].mid > 1.
+	  && sr->me.slc[i].deltat > 1200.)
+	return sr->me.slc[i].meanpos.X();
+    // Add MID selected TrkMEs
+    for (int i = 0; i < (int)sr->me.nkalman; i++)
+      if (sr->me.trkkalman[i].mid > 0.
+	  && sr->me.trkkalman[i].deltat > 800.)
+	return sr->me.trkkalman[i].meanpos.X();
+    return -5.0;});
+
+const Var kMichelY([](const caf::SRProxy* sr) -> double {
+    // Add MID selected SlcMEs
+    for (int i = 0; i < (int)sr->me.nslc; i++)
+      if (sr->me.slc[i].mid > 1.
+	  && sr->me.slc[i].deltat > 1200.)
+	return sr->me.slc[i].meanpos.Y();
+    // Add MID selected TrkMEs
+    for (int i = 0; i < (int)sr->me.nkalman; i++)
+      if (sr->me.trkkalman[i].mid > 0.
+	  && sr->me.trkkalman[i].deltat > 800.)
+	return sr->me.trkkalman[i].meanpos.Y();
+    return -5.0;});
+
+const Var kMichelZ([](const caf::SRProxy* sr) -> double {
+    // Add MID selected SlcMEs
+    for (int i = 0; i < (int)sr->me.nslc; i++)
+      if (sr->me.slc[i].mid > 1.
+	  && sr->me.slc[i].deltat > 1200.)
+	return sr->me.slc[i].meanpos.Z();
+    // Add MID selected TrkMEs
+    for (int i = 0; i < (int)sr->me.nkalman; i++)
+      if (sr->me.trkkalman[i].mid > 0.
+	  && sr->me.trkkalman[i].deltat > 800.)
+	return sr->me.trkkalman[i].meanpos.Z();
+    return -5.0;});
+
+const Cut kXYGridCut(int ix, int iy)
+{
+  // Face is 15 m x 15 m = 1500 cm x 1500 cm
+  // Coordinates centered at 0: -750 to +750 cm
+  const double xmin = -750 + ix*300;
+  const double xmax = xmin + 300;
+
+  const double ymin = -750 + iy*300;
+  const double ymax = ymin + 300;
+
+  return Cut([=](const caf::SRProxy* sr){
+    const double x = kMichelX(sr);
+    const double y = kMichelY(sr);
+
+    return x >= xmin && x < xmax &&
+           y >= ymin && y < ymax &&
+           kMichelEnergy(sr) > 0;
+  });
+}
+
+void MichelsGrid()
+{
+  const std::string fname =
+    "prod_sumdecaf_R19-11-18-prod5reco.f_fd_genie_N1810j0211a_nonswap_fhc_nova_v08_full_v1_numu2020";
+
+  SpectrumLoader loader(fname);
+
+  const Binning bins = Binning::Simple(100, 0, 100E-3);
+
+  std::vector<Spectrum*> gridSpectra;
+
+  for(int iy = 0; iy < 5; iy++){
+    for(int ix = 0; ix < 5; ix++){
+
+      std::string name = "Michel Energy grid X" +
+                         std::to_string(ix) + "_Y" +
+                         std::to_string(iy);
+
+      gridSpectra.push_back(
+        new Spectrum(name, bins, loader, kMichelEnergy, kXYGridCut(ix, iy))
+      );
+    }
+  }
+
+
+  const Binning xybins = Binning::Simple(100, -1503,1503);  
+  const Binning zbins = Binning::Simple(100, 0, 6000);  
+  Spectrum michelX("Michel X", xybins, loader, kMichelX, kAll);
+  Spectrum michelY("Michel Y", xybins, loader, kMichelY, kAll);
+  Spectrum michelZ("Michel Z", zbins,  loader, kMichelZ, kAll);
+
+
+
+  loader.Go();
+
+  const double pot = 18e20;
+
+ TCanvas* c1 = new TCanvas("c1","Grid Comparison",1200,800);
+
+c1->Divide(5,5);
+
+for(int iy = 0; iy < 5; iy++){
+  for(int ix = 0; ix < 5; ix++){
+
+    int index = iy*5 + ix;
+
+    c1->cd(index+1);
+
+    TH1* h = gridSpectra[index]->ToTH1(pot);
+
+    h->SetTitle(Form("X%d Y%d",ix,iy));
+
+    h->Draw("hist");
+  }
+}
+
+c1->Update();
+}
