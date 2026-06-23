@@ -1,0 +1,70 @@
+#include "CAFAna/Core/Binning.h"
+
+#include "CAFAna/Core/Binning.h"
+#include "CAFAna/Cuts/Cuts.h"
+#include "CAFAna/Core/Spectrum.h"
+#include "CAFAna/Core/SpectrumLoader.h"
+
+
+#include "StandardRecord/Proxy/SRProxy.h"
+
+#include "TCanvas.h"
+#include "TH2D.h"
+
+using namespace ana;
+
+// source /exp/nova/app/users/kamankwa/setup.sh
+const Cut kHitRatioCut([](const caf::SRProxy* sr)
+  {
+    if(sr->trk.kalman.ntracks == 0) return false;
+    return sr->trk.kalman.tracks[0].nhit>10;
+    return ((sr->trk.kalman.tracks[0].nhit*1.0)/(1.0*sr->slc.nhit)) > 0.88;
+  });
+
+void MichelE()
+{
+  // Environment variables and wildcards work. Most commonly you want a SAM
+  // dataset. Pass -ss --limit 1 on the cafe command line to make this take a
+  // reasonable amount of time for demo purposes. 
+  const std::string fname = "prod_caf_R20-11-25-prod5.1reco.l_nd_numi_fhc_full_v1_goodruns";
+
+  SpectrumLoader loader(fname);
+
+  const Binning bins = Binning::Simple(6, -0.5, 5.5);
+
+  const Cut kHitRatio([](const caf::SRProxy* sr)
+  {
+    //often you need to include checks to make sure the object you want to look at exists 
+    //and assign a value if it doesn't. otherwise you will get abort errors
+    if(sr->trk.kalman.ntracks == 0) return 0.0f;
+    double r = (1.0*sr->trk.kalman.tracks[0].nhit)/(1.0*sr->slc.nhit);
+    if (r>0.88) return 1.0f;
+    return 0.0f;
+  });
+
+  const Var kNMichels([](const caf::SRProxy* sr){
+                        int n_me = 0;
+                        // Add MID selected SlcMEs
+                        for (int i = 0; i < (int)sr->me.nslc; i++)
+                          if (sr->me.slc[i].mid > 1.
+                              && sr->me.slc[i].deltat > 1200.)
+                            n_me++;
+                        // Add MID selected TrkMEs
+                        for (int i = 0; i < (int)sr->me.nkalman; i++)
+                          if (sr->me.trkkalman[i].mid > 0.
+                              && sr->me.trkkalman[i].deltat > 800.)
+                            n_me++;
+                        if (n_me > 2) n_me = 2; // For 0, 1, 2+ ME Binning
+                        return n_me;});
+    // Spectrum to be filled from the loader
+  Spectrum len("Number of Michel Electrons", bins, loader, kNMichels, kNoCut);
+
+  // Do it!
+  loader.Go();
+
+  // How to scale histograms
+  const double pot = 18e20;
+
+  // We have histograms
+  len.ToTH1(pot)->Draw("hist");
+}
